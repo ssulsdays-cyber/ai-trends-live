@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Trends Live</title>
+<style>
+:root{--bg:#0e1116;--card:#171b22;--line:#262c36;--tx:#e6e9ee;--mut:#8b94a3;--ac:#7aa2ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.55 system-ui,"Malgun Gothic","Noto Sans CJK","Nirmala UI",sans-serif}
+header{position:sticky;top:0;z-index:5;background:rgba(14,17,22,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.w{max-width:960px;margin:0 auto;padding:0 16px}
+.top{display:flex;align-items:center;gap:12px;padding:14px 0 8px;flex-wrap:wrap}
+h1{font-size:20px;margin:0}
+.live{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mut)}
+.dot{width:8px;height:8px;border-radius:50%;background:#3ddc84;animation:p 1.6s infinite}
+@keyframes p{50%{opacity:.3}}
+.tools{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+input,select{background:var(--card);border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:7px 10px;font:inherit;font-size:14px}
+input{width:210px;max-width:100%}
+nav{display:flex;gap:6px;padding-bottom:10px;overflow-x:auto}
+nav button{background:var(--card);color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:5px 13px;cursor:pointer;white-space:nowrap;font:inherit;font-size:13px}
+nav button.on{color:#fff;background:var(--ac);border-color:var(--ac)}
+nav b{font-weight:600;opacity:.7;margin-left:4px}
+#bar{height:3px;background:var(--line);overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:var(--ac);transition:width .15s}
+#bar.done{opacity:0;transition:opacity .6s .3s}
+main{padding:16px 0 60px;display:grid;gap:10px}
+.day{color:var(--mut);font-size:12px;margin:14px 0 0;letter-spacing:.05em}
+article{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:13px 15px}
+article:hover{border-color:#3a4352}
+article a.t{color:var(--tx);text-decoration:none;font-weight:600;font-size:16px}
+article a.t:hover{color:var(--ac)}
+.meta{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mut);margin-bottom:5px;flex-wrap:wrap}
+.tag{padding:1px 8px;border-radius:999px;font-size:11px;color:#0e1116;font-weight:600}
+.models{background:#7aa2ff}.agents{background:#b794f6}.math{background:#f6c05b}.ethics{background:#ff8a8a}.research{background:#6ee0c4}
+.new{color:#3ddc84;font-weight:700}
+.orig{color:var(--mut);font-size:12px;margin-top:2px}
+p{margin:6px 0 0;color:#b5bcc9;font-size:13.5px}
+details{margin-top:8px}summary{cursor:pointer;color:var(--ac);font-size:13px}
+.body{margin-top:6px;border-left:2px solid var(--line);padding-left:12px}
+.body p{margin:8px 0;color:#c9cfda}.body a{color:var(--ac);font-size:13px}
+.empty{color:var(--mut);text-align:center;padding:40px}
+footer{color:var(--mut);font-size:12px;text-align:center;padding:20px}
+</style>
+</head>
+<body>
+<header><div class="w">
+  <div class="top"><h1 id="h1">AI Trends Live</h1><span class="live"><i class="dot"></i><span id="upd"></span></span>
+  <div class="tools"><select id="lang" aria-label="Language">
+    <option value="en">English</option><option value="ko">한국어</option><option value="zh">中文</option>
+    <option value="ja">日本語</option><option value="fr">Français</option><option value="hi">हिन्दी</option></select>
+  <input id="q"></div></div>
+  <nav id="nav"></nav>
+</div><div id="bar"><i></i></div></header>
+<div class="w"><main id="list"></main><footer id="foot"></footer></div>
+<script>
+const L={
+ en:{loc:"en",title:"AI Trends Live",search:"Search (e.g. GPT, agent, proof)",all:"All",loading:"Loading",upd:"Updated",now:"just now",
+     read:"Read article text",full:"Read the full article at the source →",none:"No results",foot:"Sources: official OpenAI / Anthropic / Google posts, other AI news, Hacker News, HF Papers",
+     orig:"Original",cats:{models:"New models",agents:"Agents",math:"Math & reasoning",ethics:"Ethics, safety & policy",research:"Research & other"}},
+ ko:{loc:"ko",title:"AI 동향 실시간",search:"검색 (예: GPT, 에이전트, 증명)",all:"전체",loading:"불러오는 중",upd:"마지막 갱신",now:"방금",
+     read:"본문 읽기",full:"원문 사이트에서 전체 보기 →",none:"결과가 없어요",foot:"출처: OpenAI·Anthropic·Google 공식 발표, AI 뉴스, Hacker News, HF 논문",
+     orig:"원문",cats:{models:"신모델·출시",agents:"에이전트",math:"수학·추론",ethics:"윤리·안전·정책",research:"연구·기타"}},
+ zh:{loc:"zh-CN",title:"AI 实时动态",search:"搜索(如 GPT、智能体、证明)",all:"全部",loading:"加载中",upd:"最近更新",now:"刚刚",
+     read:"阅读正文",full:"在原网站阅读全文 →",none:"没有结果",foot:"来源:OpenAI / Anthropic / Google 官方发布、AI 新闻、Hacker News、HF 论文",
+     orig:"原文",cats:{models:"新模型",agents:"智能体",math:"数学与推理",ethics:"伦理、安全与政策",research:"研究与其他"}},
+ ja:{loc:"ja",title:"AI動向リアルタイム",search:"検索(例: GPT、エージェント、証明)",all:"すべて",loading:"読み込み中",upd:"最終更新",now:"たった今",
+     read:"本文を読む",full:"元サイトで全文を読む →",none:"結果がありません",foot:"出典: OpenAI・Anthropic・Google の公式発表、AIニュース、Hacker News、HF論文",
+     orig:"原文",cats:{models:"新モデル",agents:"エージェント",math:"数学・推論",ethics:"倫理・安全・政策",research:"研究・その他"}},
+ fr:{loc:"fr",title:"Actualités IA en direct",search:"Rechercher (ex. GPT, agent, preuve)",all:"Tout",loading:"Chargement",upd:"Mis à jour",now:"à l'instant",
+     read:"Lire le texte",full:"Lire l'article complet à la source →",none:"Aucun résultat",foot:"Sources : annonces officielles OpenAI / Anthropic / Google, actualités IA, Hacker News, HF Papers",
+     orig:"Original",cats:{models:"Nouveaux modèles",agents:"Agents",math:"Maths et raisonnement",ethics:"Éthique, sécurité et politique",research:"Recherche et divers"}},
+ hi:{loc:"hi-IN",title:"AI ट्रेंड लाइव",search:"खोजें (जैसे GPT, एजेंट, प्रमाण)",all:"सभी",loading:"लोड हो रहा है",upd:"अंतिम अपडेट",now:"अभी",
+     read:"लेख पढ़ें",full:"मूल साइट पर पूरा लेख पढ़ें →",none:"कोई परिणाम नहीं",foot:"स्रोत: OpenAI / Anthropic / Google की आधिकारिक घोषणाएँ, AI समाचार, Hacker News, HF पेपर",
+     orig:"मूल",cats:{models:"नए मॉडल",agents:"एजेंट",math:"गणित और तर्क",ethics:"नैतिकता, सुरक्षा और नीति",research:"शोध और अन्य"}}
+};
+let DATA=null,PACK={},lang=localStorage.lang&&L[localStorage.lang]?localStorage.lang:"en",cat="all",q="",open=new Set();
+const $=s=>document.querySelector(s);
+const esc=s=>(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const ago=d=>{const t=L[lang],s=(new Date(d)-Date.now())/1000,a=Math.abs(s);if(a<60)return t.now;
+  const f=new Intl.RelativeTimeFormat(t.loc,{numeric:"auto"});
+  return a<3600?f.format(Math.round(s/60),"minute"):a<86400?f.format(Math.round(s/3600),"hour"):f.format(Math.round(s/86400),"day")};
+// 실제 다운로드 진행률로 게이지를 채움
+async function loadJSON(url){
+  const bar=$("#bar"),fill=bar.firstElementChild;bar.classList.remove("done");fill.style.width="0";
+  const res=await fetch(url+"?"+Date.now());if(!res.ok)throw new Error(res.status);
+  const total=+res.headers.get("Content-Length")||0,rd=res.body.getReader(),parts=[];let got=0;
+  for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;
+    const pct=total?Math.min(99,Math.round(got/total*100)):null;
+    fill.style.width=(pct??50)+"%";$("#upd").textContent=L[lang].loading+(pct!=null?" "+pct+"%":"…");}
+  fill.style.width="100%";bar.classList.add("done");
+  return JSON.parse(await new Blob(parts).text());
+}
+function view(i){const p=PACK[lang]&&PACK[lang][i.url]||{};return{t:p.t||i.title,s:p.s||i.summary,b:p.b||i.body,tr:!!p.t&&lang!=="en"}}
+function render(){
+  const t=L[lang];document.documentElement.lang=t.loc;document.title=t.title;$("#h1").textContent=t.title;$("#q").placeholder=t.search;
+  if(!DATA)return;
+  const all=DATA.items,cats=t.cats;
+  const cnt={all:all.length};DATA.cats.forEach(k=>cnt[k]=all.filter(i=>i.cat===k).length);
+  $("#nav").innerHTML=[["all",t.all],...DATA.cats.map(k=>[k,cats[k]])].map(([k,v])=>`<button data-k="${k}" class="${k===cat?"on":""}">${v}<b>${cnt[k]}</b></button>`).join("");
+  const ql=q.toLowerCase();let last="",h="";
+  for(const i of all){
+    if(cat!=="all"&&i.cat!==cat)continue;const v=view(i);
+    if(ql&&!(i.title+i.summary+v.t+v.s+i.source).toLowerCase().includes(ql))continue;
+    const day=new Date(i.date).toLocaleDateString(t.loc,{month:"long",day:"numeric",weekday:"short"});
+    if(day!==last){h+=`<div class="day">${day}</div>`;last=day}
+    const fresh=(Date.now()-new Date(i.date))<6*36e5,hn=i.source==="Hacker News";
+    h+=`<article><div class="meta"><span class="tag ${i.cat}">${cats[i.cat]}</span><span>${esc(i.source)}</span><span>${ago(i.date)}</span>${fresh?'<span class="new">NEW</span>':""}${i.discuss?`<a href="${i.discuss}" target="_blank" rel="noopener" style="color:var(--mut)">HN</a>`:""}</div>
+    <a class="t" href="${esc(i.url)}" target="_blank" rel="noopener">${esc(v.t)}</a>${v.tr?`<div class="orig">${t.orig}: ${esc(i.title)}</div>`:""}${!hn&&v.s?`<p>${esc(v.s)}</p>`:""}${v.b?`<details data-u="${esc(i.url)}"${open.has(i.url)?" open":""}><summary>${t.read}</summary><div class="body">${v.b.map(x=>`<p>${esc(x)}</p>`).join("")}<a href="${esc(i.url)}" target="_blank" rel="noopener">${t.full}</a></div></details>`:""}</article>`;
+  }
+  $("#list").innerHTML=h||`<div class="empty">${t.none}</div>`;
+  $("#upd").textContent=t.upd+" "+ago(DATA.updated);$("#foot").textContent=t.foot;
+}
+async function ensurePack(){
+  if(lang==="en"||PACK[lang])return;
+  try{PACK[lang]=await loadJSON("data."+lang+".json")}catch(e){PACK[lang]={}}
+}
+async function load(){
+  try{DATA=await loadJSON("data.json");PACK={}}catch(e){if(!DATA&&window.AI_DATA)DATA=window.AI_DATA}
+  await ensurePack();render();
+}
+$("#lang").value=lang;
+$("#lang").onchange=async e=>{lang=e.target.value;localStorage.lang=lang;render();await ensurePack();render()};
+$("#nav").onclick=e=>{const b=e.target.closest("button");if(b){cat=b.dataset.k;render()}};
+$("#q").oninput=e=>{q=e.target.value;render()};
+$("#list").addEventListener("toggle",e=>{const d=e.target;if(d.dataset&&d.dataset.u)d.open?open.add(d.dataset.u):open.delete(d.dataset.u)},true);
+render();load();setInterval(load,5*60*1000);setInterval(render,60*1000);
+</script>
+</body>
+</html>
