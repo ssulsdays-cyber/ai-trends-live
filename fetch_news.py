@@ -235,8 +235,8 @@ def build_langs(items):
     short, long_ = [], []
     for it in items:
         for k in ("title", "summary"):
-            t = it[k][:220]
-            if t and not it["source"] == "Hacker News" or k == "title":
+            t = it[k][:500]
+            if t and (k == "title" or not t.startswith("HN ")):
                 short.append(t)
         long_ += [p[:900] for p in it.get("body", [])]
     pend = {l: [t for t in dict.fromkeys(short + long_) if t not in caches[l]] for l in LANGS}
@@ -270,10 +270,10 @@ def build_langs(items):
         out = {}
         for it in items:
             e = {}
-            if it["title"][:220] in c:
-                e["t"] = c[it["title"][:220]]
-            if it["summary"][:220] in c and it["source"] != "Hacker News":
-                e["s"] = c[it["summary"][:220]]
+            if it["title"][:500] in c:
+                e["t"] = c[it["title"][:500]]
+            if it["summary"][:500] in c and not it["summary"].startswith("HN "):
+                e["s"] = c[it["summary"][:500]]
             if it.get("body"):
                 e["b"] = [c.get(p[:900], p) for p in it["body"]]
             if e:
@@ -291,6 +291,8 @@ BROWSER_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebK
 JUNK = re.compile(r"cookie|subscribe|sign up|newsletter|all rights reserved|©|privacy policy|read more|share this|follow us", re.I)
 MAX_CHARS, MAX_PARAS = 3000, 12
 
+
+ARCH = OUT / "archive.json"
 
 class _Text(HTMLParser):
     SKIP = {"script", "style", "nav", "footer", "header", "aside", "form", "noscript", "svg", "button"}
@@ -367,7 +369,54 @@ def add_bodies(items):
     return len(todo), sum("body" in i for i in items)
 
 
-ARCH = OUT / "archive.json"
+
+
+STOP = set("a an the and or but if of to in on for with at by from as is are was were be been it its this that these those we our you your they their he she his her i not no can will would could should may might more most also than then so such into about over after before up out new use used using via have has had do does".split())
+
+
+def make_summary(paras, max_chars=480, n=3):
+    """봇이 만드는 추출 요약: 기사에서 핵심 문장 몇 개만 골라 짧게 (AI 호출 없음)."""
+    text = " ".join(paras)
+    sents = [s.strip() for s in re.split(r'(?<=[.!?])\s+(?=[A-Z0-9"\u201c])', text) if 50 <= len(s.strip()) <= 320]
+    if not sents:
+        return ""
+    freq = {}
+    for w in re.findall(r"[A-Za-z][A-Za-z\-]{2,}", text.lower()):
+        if w not in STOP:
+            freq[w] = freq.get(w, 0) + 1
+    def score(i, s):
+        ws = [w for w in re.findall(r"[A-Za-z][A-Za-z\-]{2,}", s.lower()) if w not in STOP]
+        return (sum(freq.get(w, 0) for w in ws) / (len(ws) ** 0.5 + 1)) * (1.6 if i == 0 else 1.0)
+    top = sorted(range(len(sents)), key=lambda i: -score(i, sents[i]))[:n]
+    out, total = [], 0
+    for i in sorted(top):
+        if total + len(sents[i]) > max_chars and out:
+            break
+        out.append(sents[i]); total += len(sents[i]) + 1
+    return " ".join(out)
+
+
+def add_summaries(items):
+    """새 글만 본문을 읽어 요약 생성 (보관소에 저장된 요약은 재사용). 본문 자체는 게시하지 않음."""
+    old = json.loads(ARCH.read_text(encoding="utf-8")) if ARCH.exists() else []
+    known = {i["url"]: i["xsum"] for i in old if i.get("xsum")}
+    todo = []
+    for i in items:
+        if i["url"] in known:
+            i["xsum"] = known[i["url"]]; i["summary"] = i["xsum"]
+        elif i["source"] != "HF Papers" and "news.ycombinator.com" not in i["url"] and "xsum" not in i:
+            todo.append(i)
+
+    def one(i):
+        try:
+            return i, make_summary(fetch_body(i["url"]))
+        except Exception:
+            return i, ""
+    with ThreadPoolExecutor(12) as ex:
+        for i, s in ex.map(one, todo):
+            if s:
+                i["xsum"] = s; i["summary"] = s
+    return len(todo), sum(1 for i in items if i.get("xsum"))
 
 
 def merge_archive(fresh):
@@ -415,6 +464,8 @@ def main():
     fresh_all = uniq
     uniq = [i for i in uniq if parse_date(i["date"]).timestamp() > cutoff][:600]
 
+    ns, oks = add_summaries(uniq)
+    print(f"요약 신규 {ns}건 시도, 요약 있는 글 {oks}건")
     n, ok = (0, 0) if os.environ.get("NO_BODY") else add_bodies(uniq)  # 공개판은 본문 수집/게시 안 함
     print(f"본문 신규 {n}건 시도, 본문 있는 글 {ok}건")
     allitems = merge_archive(fresh_all)

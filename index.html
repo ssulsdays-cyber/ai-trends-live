@@ -108,7 +108,7 @@ function render(){
     if(day!==last){h+=`<div class="day">${day}</div>`;last=day}
     const fresh=(Date.now()-new Date(i.date))<6*36e5,hn=i.source==="Hacker News";
     h+=`<article><div class="meta"><span class="tag ${i.cat}">${cats[i.cat]}</span><span>${esc(i.source)}</span><span>${ago(i.date)}</span>${fresh?'<span class="new">NEW</span>':""}${i.discuss?`<a href="${i.discuss}" target="_blank" rel="noopener" style="color:var(--mut)">HN</a>`:""}</div>
-    <a class="t" href="${esc(i.url)}" target="_blank" rel="noopener">${esc(v.t)}</a>${v.tr?`<div class="orig">${t.orig}: ${esc(i.title)}</div>`:""}${!hn&&v.s?`<p>${esc(v.s)}</p>`:""}${v.b?`<details data-u="${esc(i.url)}"${open.has(i.url)?" open":""}><summary>${t.read}</summary><div class="body">${v.b.map(x=>`<p>${esc(x)}</p>`).join("")}<a href="${esc(i.url)}" target="_blank" rel="noopener">${t.full}</a></div></details>`:""}</article>`;
+    <a class="t" href="${esc(i.url)}" target="_blank" rel="noopener">${esc(v.t)}</a>${v.tr?`<div class="orig">${t.orig}: ${esc(i.title)}</div>`:""}${v.s&&!/^HN \d/.test(v.s)?`<p>${esc(v.s)}</p>`:""}${v.b?`<details data-u="${esc(i.url)}"${open.has(i.url)?" open":""}><summary>${t.read}</summary><div class="body">${v.b.map(x=>`<p>${esc(x)}</p>`).join("")}<a href="${esc(i.url)}" target="_blank" rel="noopener">${t.full}</a></div></details>`:""}</article>`;
   }
   $("#list").innerHTML=h||`<div class="empty">${t.none}</div>`;
   $("#more").innerHTML=(!ARCH&&DATA.archive>DATA.items.length)?`<button id="olderBtn" class="lbtn">${t.older} (${DATA.archive})</button>`:"";
