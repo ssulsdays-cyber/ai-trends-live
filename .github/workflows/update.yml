@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 concurrency:
@@ -20,18 +20,23 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Restore translation cache
-        uses: actions/cache@v4
-        with:
-          path: tr_*.json
-          key: tr-${{ github.run_id }}
-          restore-keys: tr-
+      - name: Restore saved archive and translations (data branch)
+        run: |
+          git clone -q --depth 1 -b data "https://github.com/${{ github.repository }}.git" /tmp/prev || true
+          cp /tmp/prev/archive.json /tmp/prev/tr_*.json . 2>/dev/null || true
       - name: Collect news (no article bodies)
         run: NO_BODY=1 python fetch_news.py
+      - name: Save archive and translations (single-commit data branch, never lost)
+        run: |
+          rm -rf /tmp/store && mkdir /tmp/store
+          cp archive.json tr_*.json /tmp/store/
+          cd /tmp/store && git init -q -b data && git add -A
+          git -c user.name=ai-trends -c user.email=ai-trends@users.noreply.github.com commit -qm "data snapshot"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
       - name: Assemble site
         run: |
           mkdir _site
-          cp index.html data.json data.*.json _site/
+          cp index.html data.json data.*.json archive.json _site/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

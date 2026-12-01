@@ -363,8 +363,22 @@ def add_bodies(items):
         b = cache.get(i["url"], [])
         if b and sum(map(len, b)) > len(i["summary"]) + 40:
             i["body"] = b
-    BODY_FILE.write_text(json.dumps({u: cache[u] for u in cache if u in {i["url"] for i in items}}, ensure_ascii=False), encoding="utf-8")
+    BODY_FILE.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
     return len(todo), sum("body" in i for i in items)
+
+
+ARCH = OUT / "archive.json"
+
+
+def merge_archive(fresh):
+    """지금까지 수집한 모든 글을 영구 보관 (URL 기준 병합, 삭제 없음)."""
+    old = json.loads(ARCH.read_text(encoding="utf-8")) if ARCH.exists() else []
+    by = {i["url"]: i for i in old}
+    for i in fresh:
+        by[i["url"]] = {**by.get(i["url"], {}), **i}
+    allitems = sorted(by.values(), key=lambda x: x["date"], reverse=True)
+    ARCH.write_text(json.dumps(allitems, ensure_ascii=False), encoding="utf-8")
+    return allitems
 
 
 def main():
@@ -398,13 +412,16 @@ def main():
         seen.add(key); seen.add(tkey)
         uniq.append(it)
     cutoff = time.time() - 14 * 86400
+    fresh_all = uniq
     uniq = [i for i in uniq if parse_date(i["date"]).timestamp() > cutoff][:600]
 
     n, ok = (0, 0) if os.environ.get("NO_BODY") else add_bodies(uniq)  # 공개판은 본문 수집/게시 안 함
     print(f"본문 신규 {n}건 시도, 본문 있는 글 {ok}건")
-    todo, done = build_langs(uniq)
+    allitems = merge_archive(fresh_all)
+    print(f"보관소 총 {len(allitems)}건")
+    todo, done = build_langs(allitems)
     print(f"번역 대기 {todo}건 중 {done}건 완료 (남은 건 다음 주기에 이어서)")
-    data = {"updated": datetime.now(timezone.utc).isoformat(), "cats": list(CATS), "items": uniq, "status": status}
+    data = {"updated": datetime.now(timezone.utc).isoformat(), "cats": list(CATS), "items": uniq, "archive": len(allitems), "status": status}
     (OUT / "data.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     (OUT / "data.js").write_text("window.AI_DATA=" + json.dumps(data, ensure_ascii=False) + ";", encoding="utf-8")
     ok = sum(1 for v in status.values() if v.startswith("ok"))
