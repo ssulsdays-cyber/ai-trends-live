@@ -37,6 +37,7 @@ jobs:
         run: |
           mkdir _site
           cp index.html data.json data.*.json archive.json google*.html _site/
+          printf '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>https://ssulsdays-cyber.github.io/ai-trends-live/</loc><lastmod>%s</lastmod></url>\n</urlset>\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > _site/sitemap.xml
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
