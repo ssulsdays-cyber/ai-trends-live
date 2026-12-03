@@ -36,7 +36,7 @@ jobs:
       - name: Assemble site
         run: |
           mkdir _site
-          cp index.html data.json data.*.json archive.json _site/
+          cp index.html data.json data.*.json archive.json google*.html _site/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
