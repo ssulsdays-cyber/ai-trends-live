@@ -23,21 +23,43 @@ jobs:
       - name: Restore saved archive and translations (data branch)
         run: |
           git clone -q --depth 1 -b data "https://github.com/${{ github.repository }}.git" /tmp/prev || true
-          cp /tmp/prev/archive.json /tmp/prev/tr_*.json . 2>/dev/null || true
+          for d in . politics science economy; do
+            mkdir -p "$d"
+            cp /tmp/prev/$d/archive.json /tmp/prev/$d/tr_*.json $d/ 2>/dev/null || true
+          done
       - name: Collect news (no article bodies)
-        run: NO_BODY=1 python fetch_news.py
+        run: |
+          NO_BODY=1 python fetch_news.py
+          NO_BODY=1 python topics.py
       - name: Save archive and translations (single-commit data branch, never lost)
         run: |
           rm -rf /tmp/store && mkdir /tmp/store
-          cp archive.json tr_*.json /tmp/store/
+          for d in . politics science economy; do
+            mkdir -p /tmp/store/$d
+            cp $d/archive.json $d/tr_*.json /tmp/store/$d/
+          done
           cd /tmp/store && git init -q -b data && git add -A
           git -c user.name=ai-trends -c user.email=ai-trends@users.noreply.github.com commit -qm "data snapshot"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
       - name: Assemble site
         run: |
+          BASE=https://ssulsdays-cyber.github.io/ai-trends-live/
+          NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           mkdir _site
           cp index.html data.json data.*.json archive.json google*.html _site/
-          printf '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>https://ssulsdays-cyber.github.io/ai-trends-live/</loc><lastmod>%s</lastmod></url>\n</urlset>\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > _site/sitemap.xml
+          {
+            echo '<?xml version="1.0" encoding="UTF-8"?>'
+            echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+            echo "  <url><loc>$BASE</loc><lastmod>$NOW</lastmod></url>"
+            for t in politics science economy; do echo "  <url><loc>$BASE$t/</loc><lastmod>$NOW</lastmod></url>"; done
+            echo '</urlset>'
+          } > _site/sitemap.xml
+          for t in politics science economy; do
+            mkdir _site/$t
+            cp $t/data.json $t/data.*.json $t/archive.json _site/$t/
+            Name="$(echo ${t:0:1} | tr a-z A-Z)${t:1} Live"
+            sed -e "s#AI Trends Live#$Name#g"                 -e "s#content=\"Latest AI news[^\"]*\"#content=\"Latest $t news from Korean and international media, auto-updated in 6 languages.\"#"                 -e "s#content=\"New AI models[^\"]*\"#content=\"Latest $t headlines, auto-updated in 6 languages.\"#"                 -e "s#$BASE\"#$BASE$t/\"#g" index.html > _site/$t/index.html
+          done
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

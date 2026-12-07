@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AI Trends Live</title>
-<meta name="description" content="Latest AI news in one place: new models, agents, math and reasoning results, ethics and policy. Auto-collected from OpenAI, Anthropic, Google and more, in 6 languages.">
+<meta name="description" content="Latest AI news in one place: new models, agents, math and reasoning results, ethics and policy. Auto-collected from OpenAI, Anthropic, Google, Korean media and more, in 6 languages.">
 <link rel="canonical" href="https://ssulsdays-cyber.github.io/ai-trends-live/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="AI Trends Live">
@@ -40,6 +40,8 @@ article a.t:hover{color:var(--ac)}
 .meta{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mut);margin-bottom:5px;flex-wrap:wrap}
 .tag{padding:1px 8px;border-radius:999px;font-size:11px;color:#0e1116;font-weight:600}
 .models{background:#7aa2ff}.agents{background:#b794f6}.math{background:#f6c05b}.ethics{background:#ff8a8a}.research{background:#6ee0c4}
+.kr{background:#ffb3d1}.world{background:#9fd3ff}.politics{background:#ff9f6e}.science{background:#8fe38f}.economy{background:#e9d66b}.ai{background:#7aa2ff}
+#sites{display:flex;gap:14px;padding:0 0 8px;font-size:13px;flex-wrap:wrap}#sites a{color:var(--mut);text-decoration:none}#sites a.on{color:var(--tx);font-weight:700}
 .new{color:#3ddc84;font-weight:700}
 .orig{color:var(--mut);font-size:12px;margin-top:2px}
 p{margin:6px 0 0;color:#b5bcc9;font-size:13.5px}
@@ -57,7 +59,9 @@ footer{color:var(--mut);font-size:12px;text-align:center;padding:20px}
   <div class="tools"><select id="lang" aria-label="Language">
     <option value="en">English</option><option value="ko">한국어</option><option value="zh">中文</option>
     <option value="ja">日本語</option><option value="fr">Français</option><option value="hi">हिन्दी</option></select>
+  <select id="region" aria-label="Region"></select>
   <input id="q"></div></div>
+  <div id="sites"></div>
   <nav id="nav"></nav>
 </div><div id="bar"><i></i></div></header>
 <div class="w"><main id="list"></main><div id="more" style="text-align:center;padding-bottom:10px"></div><footer id="foot"></footer></div>
@@ -82,9 +86,17 @@ const L={
      read:"लेख पढ़ें",full:"मूल साइट पर पूरा लेख पढ़ें →",none:"कोई परिणाम नहीं",foot:"स्रोत: OpenAI / Anthropic / Google की आधिकारिक घोषणाएँ, AI समाचार, Hacker News, HF पेपर",
      orig:"मूल",older:"पुराने लेख देखें (संग्रह)",cats:{models:"नए मॉडल",agents:"एजेंट",math:"गणित और तर्क",ethics:"नैतिकता, सुरक्षा और नीति",research:"शोध और अन्य"}}
 };
-let DATA=null,PACK={},lang=localStorage.lang&&L[localStorage.lang]?localStorage.lang:"en",cat="all",q="",open=new Set(),ARCH=false;
+const X={"en": {"politics": "Politics", "science": "Science", "economy": "Economy", "ai": "AI", "kr": "Korea", "world": "International", "allr": "All regions", "mag": "Magazine", "api": "Download / API", "src": "Sources", "morep": "Show more", "titles": {"politics": "Politics Live", "science": "Science Live", "economy": "Economy Live", "all": "My News Desk"}}, "ko": {"politics": "정치", "science": "과학", "economy": "경제", "ai": "AI", "kr": "국내", "world": "해외", "allr": "국내+해외", "mag": "잡지 만들기", "api": "다운로드 / API", "src": "출처", "morep": "더 보기", "titles": {"politics": "정치 동향 실시간", "science": "과학 동향 실시간", "economy": "경제 동향 실시간", "all": "나의 뉴스룸"}}, "zh": {"politics": "政治", "science": "科学", "economy": "经济", "ai": "AI", "kr": "韩国", "world": "国际", "allr": "全部地区", "mag": "制作杂志", "api": "下载 / API", "src": "来源", "morep": "查看更多", "titles": {"politics": "政治实时动态", "science": "科学实时动态", "economy": "经济实时动态", "all": "我的新闻台"}}, "ja": {"politics": "政治", "science": "科学", "economy": "経済", "ai": "AI", "kr": "韓国", "world": "海外", "allr": "国内+海外", "mag": "雑誌を作る", "api": "ダウンロード / API", "src": "出典", "morep": "もっと見る", "titles": {"politics": "政治動向リアルタイム", "science": "科学動向リアルタイム", "economy": "経済動向リアルタイム", "all": "マイニュースデスク"}}, "fr": {"politics": "Politique", "science": "Science", "economy": "Économie", "ai": "IA", "kr": "Corée", "world": "International", "allr": "Toutes régions", "mag": "Magazine", "api": "Télécharger / API", "src": "Sources", "morep": "Voir plus", "titles": {"politics": "Politique en direct", "science": "Science en direct", "economy": "Économie en direct", "all": "Mon fil d\\u2019actu"}}, "hi": {"politics": "राजनीति", "science": "विज्ञान", "economy": "अर्थव्यवस्था", "ai": "AI", "kr": "कोरिया", "world": "अंतरराष्ट्रीय", "allr": "सभी क्षेत्र", "mag": "पत्रिका", "api": "डाउनलोड / API", "src": "स्रोत", "morep": "और देखें", "titles": {"politics": "राजनीति लाइव", "science": "विज्ञान लाइव", "economy": "अर्थव्यवस्था लाइव", "all": "मेरा न्यूज़ डेस्क"}}};
+const TOPICS=["ai","politics","science","economy"];
+const LOCAL=["localhost","127.0.0.1"].includes(location.hostname);
+const TOPIC=(location.pathname.match(/\/(politics|science|economy)\//)||[])[1]||"ai";
+const ROOT=TOPIC==="ai"?"":"../";
+const USE=LOCAL&&TOPIC==="ai"?TOPICS:[TOPIC], ALLIN=USE.length>1;  // 내 PC에서는 네 주제를 한 화면에
+const dir=t=>t===TOPIC?"":ROOT+(t==="ai"?"":t+"/");
+let DATA=null,PACK={},lang=localStorage.lang&&L[localStorage.lang]?localStorage.lang:"en",cat="all",region="all",q="",open=new Set(),ARCH=false,SHOW=100;
 const $=s=>document.querySelector(s);
 const esc=s=>(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const safe=u=>/^https?:\/\//i.test(u)?esc(u):"#";
 const ago=d=>{const t=L[lang],s=(new Date(d)-Date.now())/1000,a=Math.abs(s);if(a<60)return t.now;
   const f=new Intl.RelativeTimeFormat(t.loc,{numeric:"auto"});
   return a<3600?f.format(Math.round(s/60),"minute"):a<86400?f.format(Math.round(s/3600),"hour"):f.format(Math.round(s/86400),"day")};
@@ -99,39 +111,68 @@ async function loadJSON(url){
   fill.style.width="100%";bar.classList.add("done");
   return JSON.parse(await new Blob(parts).text());
 }
-function view(i){const p=PACK[lang]&&PACK[lang][i.url]||{};return{t:p.t||i.title,s:p.s||i.summary,b:p.b||i.body,tr:!!p.t&&lang!=="en"}}
+function view(i){const p=PACK[lang]&&PACK[lang][i.url]||{};return{t:p.t||i.title,s:p.s||i.summary,b:p.b||i.body,tr:!!p.t&&p.t!==i.title}}
 function render(){
-  const t=L[lang];document.documentElement.lang=t.loc;document.title=t.title;$("#h1").textContent=t.title;$("#q").placeholder=t.search;
+  const t=L[lang],x=X[lang],title=ALLIN?x.titles.all:TOPIC==="ai"?t.title:x.titles[TOPIC];
+  document.documentElement.lang=t.loc;document.title=title;$("#h1").textContent=title;$("#q").placeholder=t.search;
+  $("#region").innerHTML=[["all",x.allr],["kr",x.kr],["world",x.world]].map(([k,v])=>`<option value="${k}">${v}</option>`).join("");
+  $("#region").value=region;$("#region").hidden=!ALLIN&&TOPIC!=="ai";
+  $("#sites").innerHTML=LOCAL&&TOPIC==="ai"?`<a href="magazine.html">${x.mag}</a><a href="api.html">${x.api}</a>`
+    :TOPICS.map(k=>`<a href="${(ROOT+(k==="ai"?"":k+"/"))||"./"}" class="${k===TOPIC?"on":""}">${x[k]}</a>`).join("");
   if(!DATA)return;
-  const all=DATA.items,cats=t.cats;
-  const cnt={all:all.length};DATA.cats.forEach(k=>cnt[k]=all.filter(i=>i.cat===k).length);
-  $("#nav").innerHTML=[["all",t.all],...DATA.cats.map(k=>[k,cats[k]])].map(([k,v])=>`<button data-k="${k}" class="${k===cat?"on":""}">${v}<b>${cnt[k]}</b></button>`).join("");
-  const ql=q.toLowerCase();let last="",h="";
+  const all=DATA.items.filter(i=>region==="all"||i.region===region);
+  const key=ALLIN?"topic":"cat",keys=ALLIN?TOPICS:DATA.cats,name=k=>ALLIN?x[k]:(t.cats[k]||x[k]);
+  const cnt={all:all.length};keys.forEach(k=>cnt[k]=all.filter(i=>i[key]===k).length);
+  $("#nav").innerHTML=[["all",t.all],...keys.map(k=>[k,name(k)])].map(([k,v])=>`<button data-k="${k}" class="${k===cat?"on":""}">${v}<b>${cnt[k]}</b></button>`).join("");
+  const ql=q.toLowerCase();let last="",h="",n=0,hidden=0;
   for(const i of all){
-    if(cat!=="all"&&i.cat!==cat)continue;const v=view(i);
+    if(cat!=="all"&&i[key]!==cat)continue;const v=view(i);
     if(ql&&!(i.title+i.summary+v.t+v.s+i.source).toLowerCase().includes(ql))continue;
+    if(n>=SHOW){hidden++;continue}n++;
     const day=new Date(i.date).toLocaleDateString(t.loc,{month:"long",day:"numeric",weekday:"short"});
     if(day!==last){h+=`<div class="day">${day}</div>`;last=day}
-    const fresh=(Date.now()-new Date(i.date))<6*36e5,hn=i.source==="Hacker News";
-    h+=`<article><div class="meta"><span class="tag ${i.cat}">${cats[i.cat]}</span><span>${esc(i.source)}</span><span>${ago(i.date)}</span>${fresh?'<span class="new">NEW</span>':""}${i.discuss?`<a href="${i.discuss}" target="_blank" rel="noopener" style="color:var(--mut)">HN</a>`:""}</div>
-    <a class="t" href="${esc(i.url)}" target="_blank" rel="noopener">${esc(v.t)}</a>${v.tr?`<div class="orig">${t.orig}: ${esc(i.title)}</div>`:""}${v.s&&!/^HN \d/.test(v.s)?`<p>${esc(v.s)}</p>`:""}${v.b?`<details data-u="${esc(i.url)}"${open.has(i.url)?" open":""}><summary>${t.read}</summary><div class="body">${v.b.map(x=>`<p>${esc(x)}</p>`).join("")}<a href="${esc(i.url)}" target="_blank" rel="noopener">${t.full}</a></div></details>`:""}</article>`;
+    const fresh=(Date.now()-new Date(i.date))<6*36e5;
+    const tag=ALLIN?`<span class="tag ${i.topic}">${x[i.topic]}</span>`:`<span class="tag ${i.cat}">${name(i.cat)}</span>`;
+    h+=`<article><div class="meta">${tag}<span>${esc(i.source)}</span><span>${ago(i.date)}</span>${fresh?'<span class="new">NEW</span>':""}${i.discuss?`<a href="${esc(i.discuss)}" target="_blank" rel="noopener" style="color:var(--mut)">HN</a>`:""}</div>
+    <a class="t" href="${safe(i.url)}" target="_blank" rel="noopener">${esc(v.t)}</a>${v.tr?`<div class="orig">${t.orig}: ${esc(i.title)}</div>`:""}${v.s&&!/^HN \d/.test(v.s)?`<p>${esc(v.s)}</p>`:""}${v.b?`<details data-u="${esc(i.url)}"${open.has(i.url)?" open":""}><summary>${t.read}</summary><div class="body">${v.b.map(y=>`<p>${esc(y)}</p>`).join("")}<a href="${safe(i.url)}" target="_blank" rel="noopener">${t.full}</a></div></details>`:""}</article>`;
   }
   $("#list").innerHTML=h||`<div class="empty">${t.none}</div>`;
-  $("#more").innerHTML=(!ARCH&&DATA.archive>DATA.items.length)?`<button id="olderBtn" class="lbtn">${t.older} (${DATA.archive})</button>`:"";
-  $("#upd").textContent=t.upd+" "+ago(DATA.updated);$("#foot").textContent=t.foot;
+  $("#more").innerHTML=(hidden?`<button id="moreBtn" class="lbtn">${x.morep} (${hidden})</button> `:"")+
+    (!ARCH&&DATA.archive>DATA.items.length?`<button id="olderBtn" class="lbtn">${t.older} (${DATA.archive})</button>`:"");
+  $("#upd").textContent=t.upd+" "+ago(DATA.updated);
+  $("#foot").textContent=x.src+": "+[...new Set(DATA.items.map(i=>i.source))].sort().join(", ");
 }
 async function ensurePack(){
-  if(lang==="en"||PACK[lang])return;
-  try{PACK[lang]=await loadJSON("data."+lang+".json")}catch(e){PACK[lang]={}}
+  if(PACK[lang])return;
+  const merged={};
+  for(const k of USE){try{Object.assign(merged,await loadJSON(dir(k)+"data."+lang+".json"))}catch(e){}}
+  PACK[lang]=merged;
+}
+async function fetchAll(){
+  const out={items:[],cats:[],archive:0,updated:null};
+  for(const k of USE){
+    let d;try{d=await loadJSON(dir(k)+"data.json")}catch(e){continue}
+    const items=ARCH?await loadJSON(dir(k)+"archive.json"):d.items;
+    items.forEach(i=>{i.topic=k;i.region=i.lang==="ko"?"kr":"world"});
+    out.items.push(...items);out.cats=d.cats;out.archive+=d.archive||0;
+    if(!out.updated||d.updated>out.updated)out.updated=d.updated;
+  }
+  if(!out.updated)throw new Error("no data");
+  out.items.sort((a,b)=>b.date.localeCompare(a.date));
+  return out;
 }
 async function load(){
-  try{DATA=await loadJSON("data.json");PACK={};if(ARCH)DATA.items=await loadJSON("archive.json")}catch(e){if(!DATA&&window.AI_DATA)DATA=window.AI_DATA}
+  try{DATA=await fetchAll();PACK={}}catch(e){}
   await ensurePack();render();
 }
-$("#more").onclick=async e=>{if(e.target.id!=="olderBtn")return;ARCH=true;DATA.items=await loadJSON("archive.json");render()};
+$("#more").onclick=async e=>{
+  if(e.target.id==="moreBtn"){SHOW+=100;render()}
+  if(e.target.id==="olderBtn"){ARCH=true;SHOW+=100;DATA=await fetchAll();PACK={};await ensurePack();render()}
+};
+$("#region").onchange=e=>{region=e.target.value;SHOW=100;render()};
 $("#lang").value=lang;
 $("#lang").onchange=async e=>{lang=e.target.value;localStorage.lang=lang;render();await ensurePack();render()};
-$("#nav").onclick=e=>{const b=e.target.closest("button");if(b){cat=b.dataset.k;render()}};
+$("#nav").onclick=e=>{const b=e.target.closest("button");if(b){cat=b.dataset.k;SHOW=100;render()}};
 $("#q").oninput=e=>{q=e.target.value;render()};
 $("#list").addEventListener("toggle",e=>{const d=e.target;if(d.dataset&&d.dataset.u)d.open?open.add(d.dataset.u):open.delete(d.dataset.u)},true);
 render();load();setInterval(load,5*60*1000);setInterval(render,60*1000);

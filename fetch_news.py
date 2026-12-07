@@ -1,10 +1,10 @@
 """AI 동향 수집기 - 표준 라이브러리만 사용.
 RSS(공식 블로그) + Hacker News + arXiv 에서 가져와 카테고리별로 분류해 data.json / data.js 로 저장."""
-import os, gzip, json, re, ssl, subprocess, time, html, urllib.request, urllib.parse
+import gzip, json, os, re, ssl, subprocess, time, html, urllib.request, urllib.parse
 import urllib.error
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
@@ -26,6 +26,24 @@ KEYWORDS = {
     "models": r"\b(launch|release|introduc|announc|new model|gpt|claude|gemini|llama|qwen|deepseek|mistral|grok|open[- ]source|open[- ]weight|benchmark|sota)\w*",
 }
 ORDER = ["math", "ethics", "agents", "models"]  # 먼저 맞는 카테고리 우선
+KO_KEYWORDS = {
+    "math": r"수학|난제|증명|정리 해결|추론",
+    "ethics": r"윤리|안전|규제|정책|법안|저작권|개인정보|딥페이크|소송|위험|보안",
+    "agents": r"에이전트|비서|자동화",
+    "models": r"출시|공개|선보|발표|새 모델|오픈소스",
+}
+KR_RSS = [
+    ("AI타임스", "https://www.aitimes.com/rss/allArticle.xml"),
+    ("인공지능신문", "https://www.aitimes.kr/rss/allArticle.xml"),
+    ("전자신문", "https://rss.etnews.com/04046.xml"),
+    ("전자신문 과학", "https://rss.etnews.com/20.xml"),
+    ("지디넷코리아", "https://feeds.feedburner.com/zdkorea"),
+    ("블로터", "https://www.bloter.net/rss/allArticle.xml"),
+    ("플래텀", "https://platum.kr/feed"),
+    ("로봇신문", "https://www.irobotnews.com/rss/allArticle.xml"),
+    ("대덕넷", "https://www.hellodd.com/rss/allArticle.xml"),
+]
+KST = timezone(timedelta(hours=9))
 
 RSS = [
     ("OpenAI", "https://openai.com/news/rss.xml"),
@@ -79,14 +97,15 @@ def classify(text, hint=None):
     if hint:
         return hint
     for c in ORDER:
-        if re.search(KEYWORDS[c], text, re.I):
+        if re.search(KEYWORDS[c], text, re.I) or re.search(KO_KEYWORDS[c], text):
             return c
     return "research"
 
 
-def parse_date(s):
+def parse_date(s, tz=timezone.utc):
     if not s:
         return None
+    s = s.strip()
     try:
         d = parsedate_to_datetime(s)
     except Exception:
@@ -95,29 +114,40 @@ def parse_date(s):
         except Exception:
             return None
     if d.tzinfo is None:
-        d = d.replace(tzinfo=timezone.utc)
+        d = d.replace(tzinfo=tz)  # 한국 매체는 시간대 없이 KST로 적는 곳이 있음
     return d.astimezone(timezone.utc)
 
 
-def fetch_rss(name, url):
-    items = []
-    root = ET.fromstring(get(url))
-    ns = {"a": "http://www.w3.org/2005/Atom"}
-    for it in root.iter("item"):
-        items.append((it.findtext("title"), it.findtext("link"), it.findtext("pubDate"),
-                      it.findtext("description")))
-    for it in root.findall("a:entry", ns):
-        link = it.find("a:link", ns)
-        items.append((it.findtext("a:title", namespaces=ns), link.get("href") if link is not None else None,
-                      it.findtext("a:published", namespaces=ns) or it.findtext("a:updated", namespaces=ns),
-                      it.findtext("a:summary", namespaces=ns)))
+def _child(el, *names):
+    """네임스페이스를 무시하고 자식 요소를 찾음 (RSS 1.0, Atom, dc:date 대응)."""
+    for n in names:
+        for c in el:
+            if c.tag.rsplit("}", 1)[-1] == n:
+                return c
+    return None
+
+
+def _text(el, *names):
+    c = _child(el, *names)
+    return None if c is None else "".join(c.itertext())
+
+
+def fetch_rss(name, url, lang="en", limit=25):
+    root = ET.fromstring(get(url).lstrip())
     out = []
-    for title, link, date, desc in items[:25]:
-        d = parse_date(date)
+    entries = [e for e in root.iter() if e.tag.rsplit("}", 1)[-1] in ("item", "entry")]
+    for e in entries[:limit]:
+        link_el = _child(e, "link")
+        link = None if link_el is None else (link_el.get("href") or link_el.text)
+        title = _text(e, "title")
+        d = parse_date(_text(e, "pubDate", "published", "date", "updated"), KST if lang == "ko" else timezone.utc)
+        if not d:  # 한겨레 피드는 날짜가 없고 이미지 파일명에 게시 시각(유닉스 초)이 들어 있음
+            m = re.search(r"/\d+_(1[6-9]\d{8})\d*_20\d{6}", _text(e, "description") or "")
+            d = datetime.fromtimestamp(int(m.group(1)), timezone.utc) if m else None
         if not title or not link or not d:
             continue
-        title, desc = clean(title, 200), clean(desc)
-        out.append({"title": title, "url": link.strip(), "summary": desc, "source": name,
+        title, desc = clean(title, 200), clean(_text(e, "description", "summary"))
+        out.append({"title": title, "url": link.strip(), "summary": desc, "source": name, "lang": lang,
                     "date": d.isoformat(), "cat": classify(title + " " + desc), "score": 0})
     return out
 
@@ -189,18 +219,19 @@ AI_STRONG = re.compile(r"(artificial intelligence|machine learning|\bLLMs?\b|lar
                        r"Anthropic|\bClaude\b|\bGemini\b|\bGemma\b|\bLlama\b|Mistral|DeepSeek|\bQwen\b|\bGrok\b|Copilot|"
                        r"neural net|deep learning|generative|agentic|AI agents?|chatbots?|reasoning model|foundation model|"
                        r"\bMCP\b|Hugging Face|diffusion model|AI model|\bAGI\b)", re.I)
-AI_WORD = re.compile(r"\bAI\b")
+AI_WORD = re.compile(r"(?<![A-Za-z])AI(?![A-Za-z])")  # "AI가" 처럼 한글이 붙어도 잡음
+AI_KO = re.compile(r"인공지능|생성형|챗GPT|오픈AI|앤트로픽|제미나이|클로드|거대언어모델|딥러닝|머신러닝")
 
 
 def is_ai(it):
     if it["source"] in TRUSTED:
         return True
     t = it["title"] + " " + (it["summary"] if it["source"] != "Hacker News" else "")
-    return bool(AI_WORD.search(t) or AI_STRONG.search(t))
+    return bool(AI_WORD.search(t) or AI_STRONG.search(t) or AI_KO.search(t))
 
 
-LANGS = {"ko": "ko", "zh": "zh-CN", "ja": "ja", "fr": "fr", "hi": "hi"}  # 파일 코드 -> 구글 번역 코드
-BUDGET = 480  # 한 번 수집에서 번역에 쓸 최대 초 (넘으면 다음 주기에 이어서)
+LANGS = {"ko": "ko", "en": "en", "zh": "zh-CN", "ja": "ja", "fr": "fr", "hi": "hi"}  # 파일 코드 -> 구글 번역 코드
+BUDGET = 300  # 한 번 수집에서 번역에 쓸 최대 초 (넘으면 다음 주기에 이어서)
 
 
 NL = chr(10)
@@ -210,9 +241,12 @@ class RateLimited(Exception):
     pass
 
 
-def translate_batch(texts, tl):
+LIMITED = []  # 이번 주기에 429를 만났으면 나머지 주제도 번역 중단
+
+
+def translate_batch(texts, tl, sl="en"):
     """여러 문장을 한 요청(POST)으로 번역. 줄 수가 안 맞으면 None."""
-    body = urllib.parse.urlencode({"client": "gtx", "sl": "en", "tl": tl, "dt": "t",
+    body = urllib.parse.urlencode({"client": "gtx", "sl": sl, "tl": tl, "dt": "t",
                                    "q": NL.join(re.sub(r"\s+", " ", t) for t in texts)}).encode()
     req = urllib.request.Request("https://translate.googleapis.com/translate_a/single", data=body, headers=UA)
     try:
@@ -227,54 +261,63 @@ def translate_batch(texts, tl):
     return out if len(out) == len(texts) else None
 
 
-def build_langs(items):
+def build_langs(items, bodies=True):
     """제목·요약·본문을 언어별로 번역해 data.<lang>.json 으로 저장 (캐시 재사용, 시간 예산 내에서만)."""
     t0 = time.time()
     caches = {l: (json.loads((OUT / f"tr_{l}.json").read_text(encoding="utf-8")) if (OUT / f"tr_{l}.json").exists() else {})
               for l in LANGS}
-    short, long_ = [], []
-    for it in items:
-        for k in ("title", "summary"):
-            t = it[k][:500]
-            if t and (k == "title" or not t.startswith("HN ")):
-                short.append(t)
-        long_ += [p[:900] for p in it.get("body", [])]
-    pend = {l: [t for t in dict.fromkeys(short + long_) if t not in caches[l]] for l in LANGS}
-    todo = sum(map(len, pend.values())); done = 0; limited = []
 
-    def run_lang(l):
-        nonlocal done
+    def texts(it):
+        short = [it["title"][:500]]
+        if it["summary"] and not it["summary"].startswith("HN "):
+            short.append(it["summary"][:500])
+        long_ = [p[:900] for p in it.get("body", [])] if bodies else []
+        return short, long_
+
+    live = set()
+    pend = {l: [] for l in LANGS}  # (원문 언어, 문장)
+    for part in (0, 1):  # 제목·요약 먼저, 본문 나중
+        for sl in ("en", "ko"):
+            batch = [t for it in items if it.get("lang", "en") == sl for t in texts(it)[part]]
+            live.update(batch)
+            for l in LANGS:
+                if l != sl:
+                    pend[l] += [(sl, t) for t in dict.fromkeys(batch) if t and t not in caches[l]]
+    todo = sum(map(len, pend.values())); done = 0
+
+    for l in LANGS:
         q = pend[l]; i = 0
-        while i < len(q) and not limited and time.time() - t0 < BUDGET:
+        while i < len(q) and not LIMITED and time.time() - t0 < BUDGET:
+            sl = q[i][0]
             batch, size = [], 0
-            while i < len(q) and len(batch) < 30 and size + len(q[i]) < 3500:
-                batch.append(q[i]); size += len(q[i]); i += 1
+            while i < len(q) and q[i][0] == sl and len(batch) < 30 and size + len(q[i][1]) < 3500:
+                batch.append(q[i][1]); size += len(q[i][1]); i += 1
             if not batch:  # 한 문장이 너무 김
                 i += 1; continue
             try:
-                res = translate_batch(batch, LANGS[l])
+                res = translate_batch(batch, LANGS[l], sl)
             except RateLimited:
-                limited.append(l); print("번역 서버 제한(429) - 다음 주기에 이어서"); return
+                LIMITED.append(l); print("번역 서버 제한(429) - 다음 주기에 이어서"); break
             except Exception:
                 res = None
             if res:
-                for t, ko in zip(batch, res):
-                    if ko:
-                        caches[l][t] = ko; done += 1
+                for t, tr in zip(batch, res):
+                    if tr:
+                        caches[l][t] = tr; done += 1
             time.sleep(2.0)
-    for l in LANGS:
-        run_lang(l)
-    live = {t for t in short + long_}
+
     for l in LANGS:
         c = caches[l]
         out = {}
         for it in items:
+            if it.get("lang", "en") == l:
+                continue
             e = {}
             if it["title"][:500] in c:
                 e["t"] = c[it["title"][:500]]
             if it["summary"][:500] in c and not it["summary"].startswith("HN "):
                 e["s"] = c[it["summary"][:500]]
-            if it.get("body"):
+            if bodies and any(p[:900] in c for p in it.get("body", [])):
                 e["b"] = [c.get(p[:900], p) for p in it["body"]]
             if e:
                 out[it["url"]] = e
@@ -285,11 +328,11 @@ def build_langs(items):
 
 from html.parser import HTMLParser
 
-BODY_FILE = OUT / "content.json"
+BODY_FILE = OUT / "content_full.json"
 BROWSER_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36",
               "Accept-Language": "en-US,en;q=0.9"}
-JUNK = re.compile(r"cookie|subscribe|sign up|newsletter|all rights reserved|©|privacy policy|read more|share this|follow us", re.I)
-MAX_CHARS, MAX_PARAS = 3000, 12
+JUNK = re.compile(r"cookie|subscribe|sign up|newsletter|all rights reserved|©|privacy policy|read more|share this|follow us|무단\s*전재|재배포\s*금지|저작권자|구독신청", re.I)
+CHUNK = 900  # 번역 한 단위 길이. 본문 자체는 자르지 않음
 
 
 ARCH = OUT / "archive.json"
@@ -317,7 +360,7 @@ class _Text(HTMLParser):
         elif tag == "p" and self.in_p:
             self.in_p = False
             t = re.sub(r"\s+", " ", "".join(self.buf)).strip()
-            if len(t) >= 60 and not JUNK.search(t):
+            if len(t) >= (30 if re.search("[가-힣]", t) else 60) and not JUNK.search(t):
                 (self.art_p if self.art else self.all_p).append(t)
 
     def handle_data(self, d):
@@ -328,20 +371,22 @@ class _Text(HTMLParser):
 def fetch_body(url):
     req = urllib.request.Request(url, headers=BROWSER_UA)
     with urllib.request.urlopen(req, timeout=12) as r:
-        raw = r.read(1_500_000)
+        raw = r.read()
         enc = r.headers.get_content_charset() or "utf-8"
     if raw[:2] == bytes([0x1f, 0x8b]):
         raw = gzip.decompress(raw)
     p = _Text()
     p.feed(raw.decode(enc, "ignore"))
     paras = p.art_p if len(p.art_p) >= 2 else p.art_p + p.all_p
-    out, total = [], 0
-    for t in paras:
-        if t in out:
-            continue
-        out.append(t); total += len(t)
-        if total >= MAX_CHARS or len(out) >= MAX_PARAS:
-            break
+    out = []
+    for t in dict.fromkeys(paras):
+        while len(t) > CHUNK:  # 긴 문단은 문장/단어 경계에서 나눔
+            cut = t.rfind(". ", 0, CHUNK) + 1 or t.rfind(" ", 0, CHUNK) or CHUNK
+            if cut <= 0:
+                cut = CHUNK
+            out.append(t[:cut].strip()); t = t[cut:].strip()
+        if t:
+            out.append(t)
     return out
 
 
@@ -404,7 +449,7 @@ def add_summaries(items):
     for i in items:
         if i["url"] in known:
             i["xsum"] = known[i["url"]]; i["summary"] = i["xsum"]
-        elif i["source"] != "HF Papers" and "news.ycombinator.com" not in i["url"] and "xsum" not in i:
+        elif i["source"] != "HF Papers" and i.get("lang") != "ko" and "news.ycombinator.com" not in i["url"] and "xsum" not in i:
             todo.append(i)
 
     def one(i):
@@ -430,8 +475,23 @@ def merge_archive(fresh):
     return allitems
 
 
+def dedupe(items):
+    seen, uniq = set(), []
+    for it in sorted(items, key=lambda x: (x["date"], x["score"]), reverse=True):
+        # 한국 매체는 글 번호가 ?idxno= 같은 쿼리에 있으므로 추적용 값만 제거
+        key = re.sub(r"\W+", "", re.sub(r"[?&](utm_\w+|at_\w+|ref|source|fbclid)=[^&#]*", "", it["url"])).lower()
+        tkey = re.sub(r"\W+", "", it["title"]).lower()[:60]
+        if key in seen or tkey in seen:
+            continue
+        seen.add(key); seen.add(tkey)
+        uniq.append(it)
+    return uniq
+
+
 def main():
+    LIMITED.clear()
     jobs = [("rss:" + n, fetch_rss, (n, u)) for n, u in RSS]
+    jobs += [("rss:" + n, fetch_rss, (n, u, "ko", 50)) for n, u in KR_RSS]
     jobs += [(f"anthropic:{p}", fetch_anthropic, (p,)) for p in ANTHROPIC_PAGES]
     jobs += [(f"hn:{c}:{q}", fetch_hn, (c, q)) for c, qs in HN_QUERIES.items() for q in qs]
     jobs += [("papers", fetch_papers, ())]
@@ -452,21 +512,14 @@ def main():
     before = len(items)
     items = [i for i in items if is_ai(i)]
     print(f"AI 무관 {before - len(items)}건 제외")
-    seen, uniq = set(), []
-    for it in sorted(items, key=lambda x: (x["date"], x["score"]), reverse=True):
-        key = re.sub(r"\W+", "", it["url"].split("?")[0]).lower()
-        tkey = re.sub(r"\W+", "", it["title"]).lower()[:60]
-        if key in seen or tkey in seen:
-            continue
-        seen.add(key); seen.add(tkey)
-        uniq.append(it)
+    uniq = dedupe(items)
     cutoff = time.time() - 14 * 86400
     fresh_all = uniq
-    uniq = [i for i in uniq if parse_date(i["date"]).timestamp() > cutoff][:600]
+    uniq = [i for i in uniq if parse_date(i["date"]).timestamp() > cutoff][:900]
 
     ns, oks = add_summaries(uniq)
     print(f"요약 신규 {ns}건 시도, 요약 있는 글 {oks}건")
-    n, ok = (0, 0) if os.environ.get("NO_BODY") else add_bodies(uniq)  # 공개판은 본문 수집/게시 안 함
+    n, ok = (0, 0) if os.environ.get("NO_BODY") else add_bodies(uniq)
     print(f"본문 신규 {n}건 시도, 본문 있는 글 {ok}건")
     allitems = merge_archive(fresh_all)
     print(f"보관소 총 {len(allitems)}건")
