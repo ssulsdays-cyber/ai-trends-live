@@ -242,6 +242,22 @@ class RateLimited(Exception):
 
 
 LIMITED = []  # 이번 주기에 429를 만났으면 나머지 주제도 번역 중단
+STATE = Path(__file__).parent / "translate_state.json"  # 거절당한 뒤 쉬는 시간
+MAX_REQ, GAP = 8, 5.0  # 분야마다 한 주기에 보낼 최대 요청 수, 요청 간격(초)
+
+
+def cooldown():
+    try:
+        return json.loads(STATE.read_text(encoding="utf-8"))
+    except Exception:
+        return {"until": 0, "fails": 0}
+
+
+def set_cooldown(fails):
+    """거절이 이어질수록 오래 쉼: 30분, 1시간, 2시간, 4시간, 최대 6시간."""
+    wait = min(1800 * 2 ** (fails - 1), 21600) if fails else 0
+    STATE.write_text(json.dumps({"until": time.time() + wait, "fails": fails}), encoding="utf-8")
+    return wait
 
 
 def translate_batch(texts, tl, sl="en"):
@@ -275,36 +291,44 @@ def build_langs(items, bodies=True):
         return short, long_
 
     live = set()
-    pend = {l: [] for l in LANGS}  # (원문 언어, 문장)
-    for part in (0, 1):  # 제목·요약 먼저, 본문 나중
-        for sl in ("en", "ko"):
-            batch = [t for it in items if it.get("lang", "en") == sl for t in texts(it)[part]]
-            live.update(batch)
-            for l in LANGS:
-                if l != sl:
-                    pend[l] += [(sl, t) for t in dict.fromkeys(batch) if t and t not in caches[l]]
-    todo = sum(map(len, pend.values())); done = 0
+    parts = {}  # (원문 언어, 0=제목·요약 / 1=본문) -> 문장 (새 글부터)
+    for sl in ("en", "ko"):
+        for part in (0, 1):
+            parts[sl, part] = list(dict.fromkeys(t for it in items if it.get("lang", "en") == sl for t in texts(it)[part] if t))
+            live.update(parts[sl, part])
 
-    for l in LANGS:
-        q = pend[l]; i = 0
-        while i < len(q) and not LIMITED and time.time() - t0 < BUDGET:
-            sl = q[i][0]
-            batch, size = [], 0
-            while i < len(q) and q[i][0] == sl and len(batch) < 30 and size + len(q[i][1]) < 3500:
-                batch.append(q[i][1]); size += len(q[i][1]); i += 1
-            if not batch:  # 한 문장이 너무 김
-                i += 1; continue
-            try:
-                res = translate_batch(batch, LANGS[l], sl)
-            except RateLimited:
-                LIMITED.append(l); print("번역 서버 제한(429) - 다음 주기에 이어서"); break
-            except Exception:
-                res = None
-            if res:
-                for t, tr in zip(batch, res):
-                    if tr:
-                        caches[l][t] = tr; done += 1
-            time.sleep(2.0)
+    # 우선순위: 한국어 제목·요약 → 영어 제목·요약 → 한국어 본문 → 나머지 언어 제목·요약
+    plan = [("ko", "en", 0), ("en", "ko", 0), ("ko", "en", 1)]
+    plan += [(l, sl, 0) for l in LANGS if l not in ("ko", "en") for sl in ("en", "ko")]
+    jobs = [(l, sl, t) for l, sl, part in plan for t in parts[sl, part] if t not in caches[l]]
+    todo, done = len(jobs), 0
+
+    state = cooldown()
+    i = sent = 0
+    while i < len(jobs) and sent < MAX_REQ and not LIMITED and time.time() >= state["until"] and time.time() - t0 < BUDGET:
+        l, sl, _ = jobs[i]
+        batch, size = [], 0
+        while i < len(jobs) and jobs[i][:2] == (l, sl) and len(batch) < 30 and size + len(jobs[i][2]) < 3500:
+            batch.append(jobs[i][2]); size += len(jobs[i][2]); i += 1
+        if not batch:  # 한 문장이 너무 김
+            i += 1; continue
+        if sent:
+            time.sleep(GAP)
+        sent += 1
+        try:
+            res = translate_batch(batch, LANGS[l], sl)
+        except RateLimited:
+            LIMITED.append(l)
+            wait = set_cooldown(state["fails"] + 1)
+            print(f"번역 서버 제한(429) - {wait // 60}분 쉬고 이어서"); break
+        except Exception:
+            res = None
+        if res:
+            if state["fails"]:
+                set_cooldown(0); state = {"until": 0, "fails": 0}
+            for t, tr in zip(batch, res):
+                if tr:
+                    caches[l][t] = tr; done += 1
 
     for l in LANGS:
         c = caches[l]
@@ -390,7 +414,53 @@ def fetch_body(url):
     return out
 
 
+META = re.compile(r"<meta\b[^>]*>", re.I)
+
+
+def fetch_image(url):
+    """기사의 대표 사진 주소(og:image). 없으면 빈 문자열."""
+    req = urllib.request.Request(url, headers=BROWSER_UA)
+    with urllib.request.urlopen(req, timeout=12) as r:
+        raw = r.read(600_000)
+    if raw[:2] == bytes([0x1f, 0x8b]):
+        raw = gzip.decompress(raw)
+    for tag in META.findall(raw.decode("utf-8", "ignore")):
+        if re.search(r"""(property|name)\s*=\s*["']?(og:image|twitter:image)(:src|:url)?["'\s/>]""", tag, re.I):
+            m = re.search(r"""content\s*=\s*["']([^"']+)""", tag, re.I)
+            if m:
+                src = urllib.parse.urljoin(url, html.unescape(m.group(1).strip()))
+                if src.startswith("http") and not re.search(r"logo|default|placeholder|noimage|no_image", src, re.I):
+                    return src
+    return ""
+
+
+def add_images(items):
+    """개인용 잡지에 쓸 사진 주소를 붙임 (사진 파일은 저장하지 않음)."""
+    path = BODY_FILE.with_name("images.json")
+    cache = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    todo = [i["url"] for i in items if i["url"] not in cache and "news.ycombinator.com" not in i["url"]]
+
+    def one(u):
+        try:
+            return u, fetch_image(u)
+        except Exception:
+            return u, ""
+    with ThreadPoolExecutor(12) as ex:
+        cache.update(ex.map(one, todo))
+    uses = {}
+    for v in cache.values():
+        uses[v] = uses.get(v, 0) + 1
+    for i in items:
+        v = cache.get(i["url"])
+        if v and uses[v] <= 3:  # 여러 기사가 같이 쓰는 사진은 매체 기본 이미지
+            i["img"] = v
+        else:
+            i.pop("img", None)
+    path.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+
+
 def add_bodies(items):
+    add_images(items)
     cache = json.loads(BODY_FILE.read_text(encoding="utf-8")) if BODY_FILE.exists() else {}
     todo = [i for i in items if i["source"] != "HF Papers" and i["url"] not in cache
             and "news.ycombinator.com" not in i["url"]]

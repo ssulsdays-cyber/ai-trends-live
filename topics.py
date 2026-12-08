@@ -1,5 +1,5 @@
 """정치·과학·경제 수집기. fetch_news 의 기능을 주제별 폴더(politics/ science/ economy/)에 적용한다."""
-import json, os, time
+import json, os, random, time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -98,7 +98,7 @@ def main():
     saved = f.OUT, f.ARCH, f.BODY_FILE, f.BUDGET
     f.BUDGET = 90
     try:
-        for topic, feeds in TOPICS.items():
+        for topic, feeds in random.sample(list(TOPICS.items()), len(TOPICS)):  # 번역 차례가 고루 가게
             try:
                 run_topic(topic, feeds)
             except Exception as e:
