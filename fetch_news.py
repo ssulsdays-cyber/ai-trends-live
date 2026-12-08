@@ -277,6 +277,38 @@ def translate_batch(texts, tl, sl="en"):
     return out if len(out) == len(texts) else None
 
 
+PUBLIC_SITE = "https://ssulsdays-cyber.github.io/ai-trends-live/"
+
+
+def borrow(items, caches):
+    """개인용: 내 공개 사이트(GitHub에서 번역)에 이미 있는 번역을 가져와 캐시에 채움."""
+    if os.environ.get("NO_BODY"):  # 공개판 빌드에서는 하지 않음
+        return 0
+    base = PUBLIC_SITE + ("" if OUT == Path(__file__).parent else OUT.name + "/")
+    try:
+        theirs = {i["url"]: i for i in json.loads(get(base + "data.json"))["items"]}
+    except Exception:
+        return 0
+    got = 0
+    for l, c in caches.items():
+        need = [i for i in items if i.get("lang", "en") != l and i["url"] in theirs
+                and (i["title"][:500] not in c or i["summary"][:500] not in c)]
+        if not need:
+            continue
+        try:
+            pack = json.loads(get(base + f"data.{l}.json"))
+        except Exception:
+            continue
+        for i in need:
+            t, old = pack.get(i["url"], {}), theirs[i["url"]]
+            if t.get("t") and old["title"] == i["title"] and i["title"][:500] not in c:
+                c[i["title"][:500]] = t["t"]; got += 1
+            head = old["summary"].rstrip("…")  # 공개판 요약은 짧게 잘려 있을 수 있음
+            if t.get("s") and head and i["summary"].startswith(head) and i["summary"][:500] not in c:
+                c[i["summary"][:500]] = t["s"]; got += 1
+    return got
+
+
 def build_langs(items, bodies=True):
     """제목·요약·본문을 언어별로 번역해 data.<lang>.json 으로 저장 (캐시 재사용, 시간 예산 내에서만)."""
     t0 = time.time()
@@ -300,6 +332,9 @@ def build_langs(items, bodies=True):
     # 우선순위: 한국어 제목·요약 → 영어 제목·요약 → 한국어 본문 → 나머지 언어 제목·요약
     plan = [("ko", "en", 0), ("en", "ko", 0), ("ko", "en", 1)]
     plan += [(l, sl, 0) for l in LANGS if l not in ("ko", "en") for sl in ("en", "ko")]
+    got = borrow(items, caches)
+    if got:
+        print(f"공개 사이트에서 번역 {got}건 가져옴")
     jobs = [(l, sl, t) for l, sl, part in plan for t in parts[sl, part] if t not in caches[l]]
     todo, done = len(jobs), 0
 
